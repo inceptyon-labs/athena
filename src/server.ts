@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { BookPickRequest } from './books';
 import { pickWithJev } from './jev';
 import { log, warn } from './log';
 import { type AI, PickError, PickRequest, type PickOutcome } from './pick';
@@ -35,6 +36,8 @@ export interface Deps {
 	usage?: Usage | null;
 	/** Replaced in tests. */
 	pickWithJev?: (key: string, req: PickRequest) => Promise<PickOutcome>;
+	/** Audiobookshelf, which says whose a Siren token is. Null until the owner connects it. */
+	abs?: { listener(token: string): Promise<Viewer | null> } | null;
 }
 
 const NO_USAGE: PickOutcome['usage'] = { input_tokens: 0, output_tokens: 0 };
@@ -72,7 +75,77 @@ export function createApp(deps: Deps) {
 			service: 'athena',
 			server: gate ? await gate.machineIdentifier() : null,
 			serverTokens: gate?.acceptsServerTokens?.() ?? false,
+			// Siren's book picks: Audiobookshelf connected and a model that answers them.
+			books: Boolean(deps.abs && deps.ai?.books),
 		});
+	});
+
+	// Siren's audiobook picks. The caller's own Audiobookshelf token says who they are; nothing else gets in.
+	app.post('/v1/books', async (c) => {
+		const abs = deps.abs ?? null;
+		const ai = deps.ai;
+		if (!abs) return c.json({ error: "Athena isn't connected to Audiobookshelf yet." }, 503);
+		if (!ai?.books) return c.json({ error: "Athena's AI model isn't set up yet." }, 503);
+		const token = c.req.header('X-Audiobookshelf-Token');
+		let listener: Viewer | null = null;
+		try {
+			listener = token ? await abs.listener(token) : null;
+		} catch (error) {
+			warn(`audiobookshelf sign-in check failed: ${error instanceof Error ? error.message : String(error)}`);
+			return c.json({ error: "Athena couldn't reach Audiobookshelf to check your sign-in. Try again in a minute." }, 502);
+		}
+		if (!listener) return c.json({ error: 'Athena only answers people signed in to its Audiobookshelf.' }, 401);
+		let body: unknown;
+		try {
+			body = await c.req.json();
+		} catch {
+			return c.json({ error: 'Expected a JSON body.' }, 400);
+		}
+		const parsed = BookPickRequest.safeParse(body);
+		if (!parsed.success) return c.json({ error: z.prettifyError(parsed.error) }, 400);
+
+		const req = parsed.data;
+		const usage = deps.usage ?? null;
+		const limit = listener.owner ? null : (deps.dailyLimit ?? null);
+		const asked = req.request || 'next listen';
+		const id = usage ? usage.start({ viewerId: listener.id, viewer: listener.name, kind: 'book', request: asked }, limit) : 0;
+		if (id === null) {
+			const times = limit === 1 ? 'once' : `${limit} times`;
+			const whose = deps.ownerName ? `${deps.ownerName}'s` : 'this';
+			return c.json({ error: `You've asked for picks ${times} today on ${whose} Athena. It resets at midnight.` }, 429);
+		}
+		const started = Date.now();
+		const finish = (status: number, by: string, tokens: PickOutcome['usage'], picks: number, suggestions: number, error: string | null) =>
+			usage?.finish(id, {
+				picks,
+				suggestions,
+				by,
+				ms: Date.now() - started,
+				status,
+				error,
+				inputTokens: tokens.input_tokens,
+				outputTokens: tokens.output_tokens,
+				cacheRead: tokens.cache_read_input_tokens ?? 0,
+				cacheWrite: tokens.cache_creation_input_tokens ?? 0,
+				cost: by ? cost(by, tokens) : 0,
+			});
+		try {
+			const outcome = await ai.books(req);
+			finish(200, ai.by, outcome.usage, outcome.picks.length, outcome.suggestions.length, null);
+			log(
+				`books ${JSON.stringify(asked)} from ${req.books.length}: ${outcome.picks.length}` +
+					(req.suggest ? `, suggested ${outcome.suggestions.length}` : '') +
+					` in ${Date.now() - started}ms by ${ai.by}`,
+			);
+			return c.json({ picks: outcome.picks, suggestions: outcome.suggestions });
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const status = error instanceof PickError ? error.status : 502;
+			const paid = error instanceof PickError ? error.paid : undefined;
+			finish(status, paid?.by ?? '', paid?.usage ?? NO_USAGE, 0, 0, message);
+			warn(`books ${JSON.stringify(asked)} failed after ${Date.now() - started}ms: ${message}`);
+			return c.json({ error: message }, status);
+		}
 	});
 
 	app.post('/v1/pick', async (c) => {

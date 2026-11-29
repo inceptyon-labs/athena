@@ -118,6 +118,26 @@ export class Audiobookshelf {
 		return (await response.json()) as T;
 	}
 
+	/**
+	 * Whoever an Audiobookshelf token belongs to (Siren sends its own with each request), or null when this server
+	 * doesn't take it. Root and admin accounts count as the owner: no daily limit.
+	 */
+	async listener(token: string): Promise<{ id: string; name: string; owner: boolean } | null> {
+		let response: Response;
+		try {
+			response = await this.fetcher(`${this.url}/api/me`, {
+				headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+				signal: AbortSignal.timeout(10_000),
+			});
+		} catch (error) {
+			throw new AbsError(`Audiobookshelf at ${this.url} didn't answer: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		if (response.status === 401 || response.status === 403) return null;
+		if (!response.ok) throw new AbsError(`Audiobookshelf answered ${response.status} for /api/me.`, response.status);
+		const user = (await response.json()) as { id: string; username: string; type: string };
+		return { id: `abs:${user.id}`, name: user.username, owner: user.type === 'root' || user.type === 'admin' };
+	}
+
 	async me(): Promise<AbsUser> {
 		const user = await this.get<{ id: string; username: string; type: string; permissions?: { update?: boolean } }>('/api/me');
 		const admin = user.type === 'root' || user.type === 'admin';

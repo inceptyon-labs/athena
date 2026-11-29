@@ -145,6 +145,7 @@ describe('POST /v1/pick', () => {
 			service: 'athena',
 			server: null,
 			serverTokens: false,
+			books: false,
 		});
 	});
 

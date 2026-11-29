@@ -145,6 +145,14 @@ Both need the **speech image**, which adds ffmpeg and whisper.cpp to Athena (abo
 
 Jobs run one at a time in the background and never slow Describe It; their log is `jobs.db` in the data folder.
 
+### Picks for Siren
+
+With Audiobookshelf connected and an AI model set up, Athena also answers Siren's Picks for You: the listener's next
+books from their own library, and books the household doesn't have, which Siren requests through ReadMeABook. Siren
+sends the library and what the listener liked and finished with each request, signed in with their own Audiobookshelf
+account, so only people with an account on your Audiobookshelf can use it. Picks count toward the same daily limit as
+Describe It, and an Audiobookshelf admin has none.
+
 ## Environment variables
 
 All optional. The ones that set something in Settings win over what's saved there, and Settings shows that field
@@ -266,14 +274,15 @@ Get a key at [console.typesafe.ai](https://console.typesafe.ai/) and paste it un
 
 ## API
 
-The web page is at `/`; Ithaca uses the two routes below.
+The web page is at `/`; Ithaca uses `/healthz` and `/v1/pick`, and Siren uses `/healthz` and `/v1/books`.
 
-`GET /healthz` returns `{ ok, ready, model, provider, jev, service: "athena", server, serverTokens }`. `ready` is false until a Plex
+`GET /healthz` returns `{ ok, ready, model, provider, jev, service: "athena", server, serverTokens, books }`. `ready` is false until a Plex
 server is chosen and an AI model or a TypeSafe key is set up, `provider` is where what the viewer types goes
 (`anthropic`, `openai`, `gemini`, `xai`, `deepseek` or `local`), `jev` says whether library picks go to Jev, `service`
 is how Ithaca recognizes Athena on port 8800, `server` is the machine identifier of the Plex server Athena checks
-sign-ins against (null without one), and `serverTokens` says whether a viewer's token for that server is enough
-(false until the owner has signed in to the web page with this version).
+sign-ins against (null without one), `serverTokens` says whether a viewer's token for that server is enough
+(false until the owner has signed in to the web page with this version), and `books` says whether Siren's picks work
+(Audiobookshelf connected and an AI model set up).
 
 `POST /v1/pick`, with the viewer's token for that Plex server in `X-Plex-Token` (or, from older Ithaca versions, their
 Plex account token):
@@ -328,6 +337,28 @@ scores itself.
 Errors are `{ "error": "..." }`, written for Ithaca to show: 400 for a bad body, 401 for someone without access to the
 Plex server, 429 past the daily limit, 503 before Athena is set up or without a key, 502 when the AI model, or Jev
 with no AI model to fall back on, fails, or when plex.tv can't be reached to check a sign-in.
+
+`POST /v1/books`, with the listener's Audiobookshelf token in `X-Audiobookshelf-Token`:
+
+```json
+{
+  "request": "",
+  "count": 9,
+  "books": [
+    { "id": "li_8f2c", "title": "The Martian", "year": 2014, "author": "Andy Weir", "narrator": "R. C. Bray",
+      "series": "", "genres": ["Science Fiction"], "hours": 10.9, "rating": 4.7, "status": "unstarted", "liked": false }
+  ],
+  "taste": { "liked": ["Project Hail Mary by Andy Weir"], "finished": [], "listening": [] },
+  "exclude": [],
+  "suggest": 6
+}
+```
+
+`request` is empty for "what should I listen to next", or what the listener typed. `status` is `finished`,
+`listening` or `unstarted`; finished books and ones in progress are never picked. `rating` is Audible's average out of
+5. The answer is `{ "picks": [{ "id", "reason" }], "suggestions": [{ "title", "author", "year", "reason" }] }`:
+picks only from `books`, suggestions never a book the library has. Errors are as above, with 401 for a token
+Audiobookshelf turns down and 503 until Audiobookshelf is connected.
 
 ## Develop
 

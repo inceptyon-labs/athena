@@ -13,6 +13,15 @@ import {
 	SYSTEM,
 	type TitlesOutcome,
 } from './pick';
+import {
+	BookPickResult,
+	BOOKS_JSON_SHAPE,
+	BOOKS_SYSTEM,
+	booksLibraryText,
+	booksRequestText,
+	cleanBookPicks,
+	cleanBookSuggestions,
+} from './books';
 import type { Provider } from './providers';
 import { cleanTitles, TITLES_SYSTEM, TitlesResult, titlesText } from './titles';
 
@@ -28,6 +37,7 @@ export const JSON_SHAPE = `Answer with only a JSON object in this shape, nothing
 
 const { $schema: _, ...SCHEMA } = z.toJSONSchema(PickResult);
 const { $schema: __, ...TITLES_SCHEMA } = z.toJSONSchema(TitlesResult);
+const { $schema: ___, ...BOOKS_SCHEMA } = z.toJSONSchema(BookPickResult);
 
 interface Usage {
 	prompt_tokens?: number;
@@ -162,6 +172,23 @@ export function compat(provider: Provider, model: string, options: CompatOptions
 				picks: cleanPicks(parsed.data.picks, req),
 				suggestions: cleanSuggestions(parsed.data.suggestions, req),
 				minimums: cleanMinimums(parsed.data.minimums),
+				usage: paid.usage,
+			};
+		},
+		async books(req) {
+			const { json, paid } = await complete(
+				[
+					{ role: 'system', content: `${BOOKS_SYSTEM}\n\n${BOOKS_JSON_SHAPE}` },
+					{ role: 'user', content: `${booksLibraryText(req)}\n\n${booksRequestText(req)}` },
+				],
+				{ name: 'books', schema: BOOKS_SCHEMA },
+				local ? 120_000 : 45_000,
+			);
+			const parsed = BookPickResult.safeParse(json);
+			if (!parsed.success) throw new PickError(`${provider.brand}'s answer wasn't the JSON Athena asked for.`, 502, paid);
+			return {
+				picks: cleanBookPicks(parsed.data.picks, req),
+				suggestions: cleanBookSuggestions(parsed.data.suggestions, req),
 				usage: paid.usage,
 			};
 		},

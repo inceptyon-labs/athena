@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
+import { type BookPickOutcome, type BookPickRequest, pickBooks } from './books';
 import { cleanTitles, TITLES_SYSTEM, type TitlesRequest, TitlesResult, titlesText } from './titles';
 
 /** Review scores: Rotten Tomatoes critics and audience in percent, IMDb and TMDB out of 10. */
@@ -276,10 +277,17 @@ export interface AI {
 	pick(req: PickRequest): Promise<PickOutcome>;
 	/** Titles from the audio's tidying step (`src/titles.ts`). */
 	titles?(req: TitlesRequest): Promise<TitlesOutcome>;
+	/** Siren's audiobook picks (`src/books.ts`). */
+	books?(req: BookPickRequest): Promise<BookPickOutcome>;
 }
 
 export function claude(client: Anthropic, model: string): AI {
-	return { by: model, pick: (req) => pick(client, model, req), titles: (req) => titles(client, model, req) };
+	return {
+		by: model,
+		pick: (req) => pick(client, model, req),
+		titles: (req) => titles(client, model, req),
+		books: (req) => pickBooks(client, model, req),
+	};
 }
 
 export async function titles(client: Anthropic, model: string, req: TitlesRequest): Promise<TitlesOutcome> {
