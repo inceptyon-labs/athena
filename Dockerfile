@@ -14,7 +14,9 @@ RUN git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/
 	&& curl -fsSL -o "/models/ggml-$WHISPER_MODEL.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$WHISPER_MODEL.bin"
 
 FROM oven/bun:1 AS athena
+# Upgrade the base image's Debian packages too: the build reuses a cached oven/bun:1, so its security fixes come from here.
 RUN apt-get update \
+	&& apt-get upgrade -y \
 	&& apt-get install -y --no-install-recommends ca-certificates curl \
 	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /app
