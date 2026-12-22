@@ -236,7 +236,7 @@ a Describe It costs about:
 
 | Provider | Fast | Balanced | Best |
 | --- | --- | --- | --- |
-| Anthropic | Claude Haiku 5.5, 0.6¢ | Claude Sonnet 5.5, 12¢ | Claude Opus 5.5, 23¢ |
+| Anthropic | Claude Haiku 5.5, 0.6¢ | Claude Sonnet 5.6, 12¢ | Claude Opus 5.6, 23¢ |
 | OpenAI | GPT-6 Luna, 0.6¢ | GPT-6.2 Sol, 12¢ | GPT-6.2 Astra, 46¢ |
 | Google | Gemini 3.5 Flash-Lite, 2¢ | Gemini 4 Hydrogen, 9¢ | Gemini 4 Carbon, 23¢ |
 | xAI | Grok 4.3, 7¢ | Grok 4.5, 11¢ | Grok 4.7, 11¢ |

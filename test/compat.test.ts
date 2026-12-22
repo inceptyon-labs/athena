@@ -135,9 +135,9 @@ test('every listed model has a price, and a Describe It on a Fast tier stays aro
 });
 
 test("a Describe It is two requests with the library; with Jev, only the suggestions one costs much", () => {
-	const both = perDescribeIt('claude-sonnet-5-5', { picks: 25_000, suggestions: 29_000 }, false) ?? 0;
+	const both = perDescribeIt('claude-sonnet-5-6', { picks: 25_000, suggestions: 29_000 }, false) ?? 0;
 	expect(both).toBeCloseTo((54_000 * 2 + 800 * 10) / 1e6, 6);
-	const withJev = perDescribeIt('claude-sonnet-5-5', { picks: 25_000, suggestions: 29_000 }, true) ?? 0;
+	const withJev = perDescribeIt('claude-sonnet-5-6', { picks: 25_000, suggestions: 29_000 }, true) ?? 0;
 	expect(withJev).toBeCloseTo((29_000 * 2 + 400 * 10 + 25_000 * 0.042) / 1e6, 6);
 	expect(perDescribeIt('local:llama', TYPICAL, false)).toBe(0);
 });

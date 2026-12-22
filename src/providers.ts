@@ -41,8 +41,8 @@ export const PROVIDERS: Provider[] = [
 		keyEnv: 'ANTHROPIC_API_KEY',
 		models: [
 			{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', tier: 'Fast' },
-			{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', tier: 'Balanced' },
-			{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5', tier: 'Best' },
+			{ id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', tier: 'Balanced' },
+			{ id: 'claude-opus-5-6', name: 'Claude Opus 5.6', tier: 'Best' },
 		],
 		json: 'schema',
 	},
@@ -141,6 +141,12 @@ export function localBase(input: string): string | null {
 	const path = url.pathname.replace(/\/+$/, '');
 	return `${url.origin}${path || '/v1'}`;
 }
+
+/** Models that left the lists above, and the ones that replaced them: a saved choice moves to its replacement. */
+export const REPLACED: Record<string, string> = {
+	'claude-sonnet-5-5': 'claude-sonnet-5-6',
+	'claude-opus-5-5': 'claude-opus-5-6',
+};
 
 /** The provider whose list has this model, if any. */
 export function modelOf(id: string): { provider: Provider; model: Model } | null {

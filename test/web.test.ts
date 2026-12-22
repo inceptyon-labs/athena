@@ -292,11 +292,11 @@ describe('who sees what', () => {
 		const cookie = await signIn('owner-token');
 		const response = await post(
 			'/settings',
-			{ server: 'machine-1', provider: 'anthropic', model_anthropic: 'claude-sonnet-5-5', typesafeKey: 'ts-key', dailyLimit: '' },
+			{ server: 'machine-1', provider: 'anthropic', model_anthropic: 'claude-sonnet-5-6', typesafeKey: 'ts-key', dailyLimit: '' },
 			cookie,
 		);
 		expect(response.status).toBe(303);
-		expect(live.model).toBe('claude-sonnet-5-5');
+		expect(live.model).toBe('claude-sonnet-5-6');
 		expect(live.jevKey).toBe('ts-key');
 		expect(live.dailyLimit).toBeNull();
 		expect(live.effective.anthropicKey).toBe(KEY);

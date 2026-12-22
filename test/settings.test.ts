@@ -25,12 +25,12 @@ test('an environment variable wins over a saved setting, and says so', () => {
 		ANTHROPIC_API_KEY: 'sk-ant-from-env',
 		ATHENA_MODEL: ' ',
 	});
-	settings.save({ server: { id: 'machine-1', name: 'Uranus' }, anthropicKey: 'sk-ant-saved', model: 'claude-sonnet-5-5' });
+	settings.save({ server: { id: 'machine-1', name: 'Uranus' }, anthropicKey: 'sk-ant-saved', model: 'claude-sonnet-5-6' });
 	const effective = settings.effective();
 	expect(effective.plexURL).toBe('http://plex:32400');
 	expect(effective.server).toBeNull();
 	expect(effective.anthropicKey).toBe('sk-ant-from-env');
-	expect(effective.model).toBe('claude-sonnet-5-5');
+	expect(effective.model).toBe('claude-sonnet-5-6');
 	expect(effective.env).toEqual({ server: 'PLEX_URL', anthropicKey: 'ANTHROPIC_API_KEY' });
 });
 
@@ -92,4 +92,10 @@ test("a model saved for one provider isn't used for another, which starts at its
 	expect(settings.effective().model).toBe('gpt-6.2-astra');
 	settings.save({ provider: 'xai' });
 	expect(settings.effective().model).toBe('grok-4.3');
+});
+
+test('a saved model that left the list moves to the one that replaced it', () => {
+	const settings = new Settings(dir(), {});
+	settings.save({ provider: 'anthropic', model: 'claude-opus-5-5' });
+	expect(settings.effective().model).toBe('claude-opus-5-6');
 });

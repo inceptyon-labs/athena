@@ -13,6 +13,8 @@ interface Price {
 // one; DeepSeek's at peak hours, which are American evenings.
 const PRICES: Record<string, Price> = {
 	'claude-haiku-5-5': { input: 0.1, output: 0.5, write: 0.125, read: 0.01 },
+	'claude-sonnet-5-6': { input: 2, output: 10, write: 2.5, read: 0.1 },
+	'claude-opus-5-6': { input: 4, output: 20, write: 5, read: 0.2 },
 	'claude-sonnet-5-5': { input: 2, output: 10, write: 2.5, read: 0.1 },
 	'claude-opus-5-5': { input: 4, output: 20, write: 5, read: 0.2 },
 	'claude-fable-5-2': { input: 8, output: 40, write: 10, read: 0.2 },

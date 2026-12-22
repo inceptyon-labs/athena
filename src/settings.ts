@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { warn } from './log';
-import { isProvider, type KeyName, keyName, modelOf, PROVIDERS, type ProviderId, providerOf } from './providers';
+import { isProvider, type KeyName, keyName, modelOf, PROVIDERS, type ProviderId, providerOf, REPLACED } from './providers';
 
 /** What the owner sets in the browser, kept in the data volume. */
 export type Stored = {
@@ -162,7 +162,8 @@ export class Settings {
 		const provider = fromEnv?.id ?? (stored.provider && isProvider(stored.provider) ? stored.provider : 'anthropic');
 		const envModel = blank(env.ATHENA_MODEL);
 		const models = providerOf(provider).models;
-		const saved = (stored.provider ?? 'anthropic') === provider ? stored.model : null;
+		const choice = (stored.provider ?? 'anthropic') === provider ? stored.model : null;
+		const saved = choice && provider !== 'local' ? (REPLACED[choice] ?? choice) : choice;
 		const fits = saved && (provider === 'local' || models.some((model) => model.id === saved));
 		const typesafeKey = blank(env.TYPESAFE_API_KEY);
 		const absURL = blank(env.ABS_URL)?.replace(/\/+$/, '') ?? null;
