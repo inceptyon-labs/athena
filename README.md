@@ -362,7 +362,9 @@ with no AI model to fall back on, fails, or when plex.tv can't be reached to che
 picks only from `books`, suggestions never a book the library has. Errors are as above, with 401 for a token
 Audiobookshelf turns down and 503 until Audiobookshelf is connected.
 
-`POST /v1/music`, with the listener's token for the Plex server in `X-Plex-Token`, as for `/v1/pick`:
+`POST /v1/music`, with the listener's token for the Plex server in `X-Plex-Token`, as for `/v1/pick`. An app that asked
+the listener before sending their music can name the AI service they agreed to in `X-AI-Provider`; the answer is a 409 if
+Athena uses another one now:
 
 ```json
 {
