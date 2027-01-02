@@ -80,7 +80,7 @@ Suggestions are albums the household does not have, for them to request. Give th
 - Unless the request is for an artist: at most one album per artist, and at least half by artists the household doesn't have.
 - Best fit first.
 
-Each reason is one sentence of at most 15 words on why it fits this listener, naming an artist or sound they play. Do not repeat the title.`;
+Each reason is one short sentence to the listener, as "you", of at most 10 words: what it sounds like or which artist you play it is close to. Never repeat the album's title or artist, and don't say how often something was played.`;
 
 /** The answer's shape in words, for providers in JSON mode and local models. */
 export const MUSIC_JSON_SHAPE = `Answer with only a JSON object in this shape, nothing before or after it:
