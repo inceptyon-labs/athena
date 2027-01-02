@@ -185,6 +185,9 @@ export function createApp(deps: Deps) {
 		}
 		if (!viewer) return c.json({ error: 'Athena only answers people with access to its Plex server.' }, 401);
 		if (!ai?.music) return c.json({ error: "Athena's AI model isn't set up yet." }, 503);
+		// The listener said yes to one AI service. Their music doesn't go to another that was chosen since.
+		const agreed = c.req.header('X-AI-Provider');
+		if (agreed && agreed !== deps.provider) return c.json({ error: 'Athena uses another AI service now.' }, 409);
 		return picksFor(c, viewer, { kind: 'music', called: 'music', asked: 'what to play', by: ai.by, shape: MusicPickRequest, size: (req) => req.albums.length, answer: ai.music });
 	});
 

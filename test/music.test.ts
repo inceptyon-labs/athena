@@ -134,6 +134,17 @@ describe('POST /v1/music', () => {
 		});
 	const app = createApp({ ai, provider: 'anthropic', model: 'test', gate });
 
+	test("sends nothing to an AI service the listener didn't agree to", async () => {
+		const ask = (provider: string) =>
+			app.request('/v1/music', {
+				method: 'POST',
+				body: JSON.stringify({ count: 2, albums: [{ id: 'a2', title: 'Salt Maps' }] }),
+				headers: { 'content-type': 'application/json', 'X-Plex-Token': 'listener-token', 'X-AI-Provider': provider },
+			});
+		expect((await ask('gemini')).status).toBe(409);
+		expect((await ask('anthropic')).status).toBe(200);
+	});
+
 	test('answers someone with access to the Plex server', async () => {
 		const response = await post(app, 'listener-token');
 		expect(response.status).toBe(200);
