@@ -32,6 +32,9 @@ import { publicAddress, qrSVG, shareLink } from './share';
 import { type Session, SESSION_DAYS, type Sessions } from './sessions';
 import type { Entry, Usage } from './usage';
 
+/** What a request in the log was for. */
+const KINDS: Record<string, string> = { movie: 'Film', show: 'TV', book: 'Book', music: 'Music' };
+
 /**
  * The web UI: sign in with Plex, settings for the Plex server's owner, the status page, and for everyone else with
  * access, their own use today. Athena listens on two ports. The public one (8800) is what Ithaca finds at home and what
@@ -672,7 +675,7 @@ export function mountWeb(app: Hono, web: Web) {
 											<td class="when">{when(entry.at, now())}</td>
 											<td class="viewer">{entry.viewer ?? 'Unknown'}</td>
 											<td class="request">
-												<span class="kind">{entry.kind === 'show' ? 'TV' : 'Film'}</span> {entry.request}
+												<span class="kind">{KINDS[entry.kind] ?? 'Film'}</span> {entry.request}
 											</td>
 											<td class="answer">{result(entry)}</td>
 											<td class="by">{entry.by ? modelName(entry.by) : ''}</td>

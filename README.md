@@ -274,15 +274,17 @@ Get a key at [console.typesafe.ai](https://console.typesafe.ai/) and paste it un
 
 ## API
 
-The web page is at `/`; Ithaca uses `/healthz` and `/v1/pick`, and Siren uses `/healthz` and `/v1/books`.
+The web page is at `/`; Ithaca uses `/healthz` and `/v1/pick`, and Siren uses `/healthz` and `/v1/books`. `/v1/music` picks
+albums for a music app on the same Plex server.
 
-`GET /healthz` returns `{ ok, ready, model, provider, jev, service: "athena", server, serverTokens, books }`. `ready` is false until a Plex
+`GET /healthz` returns `{ ok, ready, model, provider, jev, service: "athena", server, serverTokens, books, music }`. `ready` is false until a Plex
 server is chosen and an AI model or a TypeSafe key is set up, `provider` is where what the viewer types goes
 (`anthropic`, `openai`, `gemini`, `xai`, `deepseek` or `local`), `jev` says whether library picks go to Jev, `service`
 is how Ithaca recognizes Athena on port 8800, `server` is the machine identifier of the Plex server Athena checks
 sign-ins against (null without one), `serverTokens` says whether a viewer's token for that server is enough
-(false until the owner has signed in to the web page with this version), and `books` says whether Siren's picks work
-(Audiobookshelf connected and an AI model set up).
+(false until the owner has signed in to the web page with this version), `books` says whether Siren's picks work
+(Audiobookshelf connected and an AI model set up), and `music` whether album picks do (a Plex server chosen and an AI
+model set up).
 
 `POST /v1/pick`, with the viewer's token for that Plex server in `X-Plex-Token` (or, from older Ithaca versions, their
 Plex account token):
@@ -359,6 +361,30 @@ with no AI model to fall back on, fails, or when plex.tv can't be reached to che
 5. The answer is `{ "picks": [{ "id", "reason" }], "suggestions": [{ "title", "author", "year", "reason" }] }`:
 picks only from `books`, suggestions never a book the library has. Errors are as above, with 401 for a token
 Audiobookshelf turns down and 503 until Audiobookshelf is connected.
+
+`POST /v1/music`, with the listener's token for the Plex server in `X-Plex-Token`, as for `/v1/pick`:
+
+```json
+{
+  "request": "",
+  "count": 8,
+  "albums": [
+    { "id": "70850", "title": "The Slip", "artist": "Nine Inch Nails", "year": 2008, "genres": ["Industrial"],
+      "plays": 12, "liked": true }
+  ],
+  "taste": { "artists": ["Nine Inch Nails"], "albums": [], "songs": [], "lately": [] },
+  "exclude": [],
+  "skip": ["Ghosts V: Together by Nine Inch Nails"],
+  "suggest": 6
+}
+```
+
+`request` is empty for "what should I play next", or what the listener typed. `plays` counts the songs they played on
+an album. `taste` names the artists and albums they play most, the songs they like and what they played lately.
+`exclude` holds ids not to pick, and `skip` albums not to suggest, as "title by artist". The answer is
+`{ "picks": [{ "id", "reason" }], "suggestions": [{ "title", "artist", "year", "reason" }] }`: picks only from
+`albums`, suggestions never an album the library has. It always goes to the AI model, never to Jev, and counts toward
+the daily limit.
 
 ## Develop
 

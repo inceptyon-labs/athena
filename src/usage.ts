@@ -107,14 +107,15 @@ export class Usage {
 	/**
 	 * Logs a request before the model is asked, so requests sent at once see each other. It is paired with an earlier
 	 * one from the same person with the same words in the last two minutes that counts and isn't paired yet (Ithaca's
-	 * picks and suggestions for one Describe It), and otherwise counts. Past `limit`, unless paired, it is logged as
-	 * refused and the answer is null; otherwise the answer is the row for `finish`.
+	 * picks and suggestions for one Describe It), and otherwise counts. Music picks come in one request, so they never
+	 * pair. Past `limit`, unless paired, it is logged as refused and the answer is null; otherwise the answer is the row
+	 * for `finish`.
 	 */
 	start(asked: Asked, limit: number | null): number | null {
 		const at = this.now();
-		const first = this.db
+		const first = asked.kind === 'music' ? null : this.db
 			.query(
-				`SELECT rowid AS id FROM requests AS first WHERE viewer_id = ? AND request = ? AND counted = 1 AND at > ?
+				`SELECT rowid AS id FROM requests AS first WHERE viewer_id = ? AND request = ? AND kind != 'music' AND counted = 1 AND at > ?
 				AND NOT EXISTS (SELECT 1 FROM requests WHERE paired_with = first.rowid) ORDER BY at DESC LIMIT 1`,
 			)
 			.get(asked.viewerId, asked.request, at - PAIRED) as { id: number } | null;
@@ -194,7 +195,7 @@ export class Usage {
 		const row = this.db
 			.query(
 				`SELECT AVG(input_tokens + cache_read + cache_write) AS size, COUNT(*) AS n FROM requests
-				WHERE status = 200 AND by != '' AND by != 'jev' AND at >= ?`,
+				WHERE status = 200 AND kind != 'music' AND by != '' AND by != 'jev' AND at >= ?`,
 			)
 			.get(this.now() - 30 * 86_400_000) as { size: number | null; n: number };
 		return row.n >= 3 && row.size ? Math.round(row.size) : null;

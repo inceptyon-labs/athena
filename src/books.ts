@@ -169,18 +169,31 @@ export function cleanBookSuggestions(suggestions: BookSuggestion[], req: BookPic
 }
 
 export async function pickBooks(client: Anthropic, model: string, req: BookPickRequest): Promise<BookPickOutcome> {
+	const { result, usage } = await askClaude(client, model, BOOKS_SYSTEM, BookPickResult, booksLibraryText(req), booksRequestText(req));
+	return { picks: cleanBookPicks(result.picks, req), suggestions: cleanBookSuggestions(result.suggestions, req), usage };
+}
+
+/** One question to Claude, the library cached: also for music picks (`src/music.ts`). */
+export async function askClaude<T extends z.ZodType>(
+	client: Anthropic,
+	model: string,
+	system: string,
+	shape: T,
+	library: string,
+	request: string,
+): Promise<{ result: z.infer<T>; usage: PickOutcome['usage'] }> {
 	const response = await client.messages
 		.parse({
 			model,
 			max_tokens: 4096,
-			system: BOOKS_SYSTEM,
-			output_config: { effort: 'low', format: zodOutputFormat(BookPickResult) },
+			system,
+			output_config: { effort: 'low', format: zodOutputFormat(shape) },
 			messages: [
 				{
 					role: 'user',
 					content: [
-						{ type: 'text', text: booksLibraryText(req), cache_control: { type: 'ephemeral' } },
-						{ type: 'text', text: booksRequestText(req) },
+						{ type: 'text', text: library, cache_control: { type: 'ephemeral' } },
+						{ type: 'text', text: request },
 					],
 				},
 			],
@@ -192,7 +205,7 @@ export async function pickBooks(client: Anthropic, model: string, req: BookPickR
 	if (response.stop_reason === 'refusal') throw new PickError('Claude declined that request.', 502, paid);
 	const result = response.parsed_output;
 	if (!result) throw new PickError(`Claude's answer was cut off (${response.stop_reason}).`, 502, paid);
-	return { picks: cleanBookPicks(result.picks, req), suggestions: cleanBookSuggestions(result.suggestions, req), usage: response.usage };
+	return { result, usage: response.usage };
 }
 
 function describe(error: unknown): string {
