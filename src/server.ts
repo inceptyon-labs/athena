@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BookPickRequest } from './books';
 import { pickWithJev } from './jev';
 import { log, warn } from './log';
-import { MusicPickRequest } from './music';
+import { MusicPickRequest, MusicPlaylistRequest } from './music';
 import { type AI, PickError, PickRequest, type PickOutcome } from './pick';
 import type { Viewer } from './plex';
 import type { ProviderId } from './providers';
@@ -63,7 +63,7 @@ export function createApp(deps: Deps) {
 	}
 
 	/** Reads the request, counts it against the daily limit, asks the model and logs what came of it: books and music. */
-	async function picksFor<Req extends { request: string; suggest: number }>(
+	async function picksFor<Req extends { request: string; suggest?: number }>(
 		c: Context,
 		who: Viewer,
 		ask: {
@@ -75,7 +75,7 @@ export function createApp(deps: Deps) {
 			by: string;
 			shape: z.ZodType<Req>;
 			size: (req: Req) => number;
-			answer: (req: Req) => Promise<{ picks: unknown[]; suggestions: unknown[]; usage: PickOutcome['usage'] }>;
+			answer: (req: Req) => Promise<{ picks: unknown[]; suggestions: unknown[]; usage: PickOutcome['usage']; title?: string }>;
 		},
 	) {
 		let body: unknown;
@@ -120,7 +120,7 @@ export function createApp(deps: Deps) {
 					(req.suggest ? `, suggested ${outcome.suggestions.length}` : '') +
 					` in ${Date.now() - started}ms by ${ask.by}`,
 			);
-			return c.json({ picks: outcome.picks, suggestions: outcome.suggestions });
+			return c.json(outcome.title === undefined ? { picks: outcome.picks, suggestions: outcome.suggestions } : { title: outcome.title, songs: outcome.picks });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			const status = error instanceof PickError ? error.status : 502;
@@ -149,6 +149,8 @@ export function createApp(deps: Deps) {
 			books: Boolean(deps.abs && deps.ai?.books),
 			// The music app's album picks: a Plex server chosen and a model that answers them.
 			music: Boolean(gate && deps.ai?.music),
+			// Playlists from a sentence. An app that finds no such field knows this Athena is too old for them.
+			playlists: Boolean(gate && deps.ai?.playlist),
 		});
 	});
 
@@ -170,10 +172,9 @@ export function createApp(deps: Deps) {
 		return picksFor(c, listener, { kind: 'book', called: 'books', asked: 'next listen', by: ai.by, shape: BookPickRequest, size: (req) => req.books.length, answer: ai.books });
 	});
 
-	// The music app's album picks, for anyone with access to the Plex server, by the same token check as Describe It.
-	app.post('/v1/music', async (c) => {
+	/** Lets someone with access to the Plex server in, by the same token check as Describe It, or says why not. */
+	async function listener(c: Context): Promise<Viewer | Response> {
 		const gate = deps.gate ?? null;
-		const ai = deps.ai;
 		if (!gate) return c.json({ error: "Athena isn't set up yet. Its owner finishes setting it up in a browser." }, 503);
 		const token = c.req.header('X-Plex-Token');
 		let viewer: Viewer | null = null;
@@ -184,11 +185,40 @@ export function createApp(deps: Deps) {
 			return c.json({ error: "Athena couldn't reach Plex to check your sign-in. Try again in a minute." }, 502);
 		}
 		if (!viewer) return c.json({ error: 'Athena only answers people with access to its Plex server.' }, 401);
-		if (!ai?.music) return c.json({ error: "Athena's AI model isn't set up yet." }, 503);
 		// The listener said yes to one AI service. Their music doesn't go to another that was chosen since.
 		const agreed = c.req.header('X-AI-Provider');
 		if (agreed && agreed !== deps.provider) return c.json({ error: 'Athena uses another AI service now.' }, 409);
+		return viewer;
+	}
+
+	// The music app's album picks.
+	app.post('/v1/music', async (c) => {
+		const viewer = await listener(c);
+		if (viewer instanceof Response) return viewer;
+		const ai = deps.ai;
+		if (!ai?.music) return c.json({ error: "Athena's AI model isn't set up yet." }, 503);
 		return picksFor(c, viewer, { kind: 'music', called: 'music', asked: 'what to play', by: ai.by, shape: MusicPickRequest, size: (req) => req.albums.length, answer: ai.music });
+	});
+
+	// The songs for a playlist someone describes in the music app.
+	app.post('/v1/music/playlist', async (c) => {
+		const viewer = await listener(c);
+		if (viewer instanceof Response) return viewer;
+		const ai = deps.ai;
+		const make = ai?.playlist;
+		if (!make) return c.json({ error: "Athena's AI model isn't set up yet." }, 503);
+		return picksFor(c, viewer, {
+			kind: 'music',
+			called: 'playlist',
+			asked: '',
+			by: ai.by,
+			shape: MusicPlaylistRequest,
+			size: (req) => req.songs.length,
+			answer: async (req) => {
+				const { title, songs, usage } = await make(req);
+				return { title, picks: songs, suggestions: [], usage };
+			},
+		});
 	});
 
 	app.post('/v1/pick', async (c) => {

@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { type BookPickOutcome, type BookPickRequest, pickBooks } from './books';
-import { type MusicPickOutcome, type MusicPickRequest, pickMusic } from './music';
+import { type MusicPickOutcome, type MusicPickRequest, type MusicPlaylistOutcome, type MusicPlaylistRequest, makePlaylist, pickMusic } from './music';
 import { cleanTitles, TITLES_SYSTEM, type TitlesRequest, TitlesResult, titlesText } from './titles';
 
 /** Review scores: Rotten Tomatoes critics and audience in percent, IMDb and TMDB out of 10. */
@@ -282,6 +282,8 @@ export interface AI {
 	books?(req: BookPickRequest): Promise<BookPickOutcome>;
 	/** The music app's album picks (`src/music.ts`). */
 	music?(req: MusicPickRequest): Promise<MusicPickOutcome>;
+	/** The songs for a playlist someone describes in the music app (`src/music.ts`). */
+	playlist?(req: MusicPlaylistRequest): Promise<MusicPlaylistOutcome>;
 }
 
 export function claude(client: Anthropic, model: string): AI {
@@ -291,6 +293,7 @@ export function claude(client: Anthropic, model: string): AI {
 		titles: (req) => titles(client, model, req),
 		books: (req) => pickBooks(client, model, req),
 		music: (req) => pickMusic(client, model, req),
+		playlist: (req) => makePlaylist(client, model, req),
 	};
 }
 

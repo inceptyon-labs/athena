@@ -147,6 +147,7 @@ describe('POST /v1/pick', () => {
 			serverTokens: false,
 			books: false,
 			music: false,
+			playlists: false,
 		});
 	});
 

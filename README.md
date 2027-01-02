@@ -275,9 +275,9 @@ Get a key at [console.typesafe.ai](https://console.typesafe.ai/) and paste it un
 ## API
 
 The web page is at `/`; Ithaca uses `/healthz` and `/v1/pick`, and Siren uses `/healthz` and `/v1/books`. `/v1/music` picks
-albums for a music app on the same Plex server.
+albums for a music app on the same Plex server, and `/v1/music/playlist` the songs for a playlist.
 
-`GET /healthz` returns `{ ok, ready, model, provider, jev, service: "athena", server, serverTokens, books, music }`. `ready` is false until a Plex
+`GET /healthz` returns `{ ok, ready, model, provider, jev, service: "athena", server, serverTokens, books, music, playlists }`. `ready` is false until a Plex
 server is chosen and an AI model or a TypeSafe key is set up, `provider` is where what the viewer types goes
 (`anthropic`, `openai`, `gemini`, `xai`, `deepseek` or `local`), `jev` says whether library picks go to Jev, `service`
 is how Ithaca recognizes Athena on port 8800, `server` is the machine identifier of the Plex server Athena checks
@@ -387,6 +387,23 @@ an album. `taste` names the artists and albums they play most, the songs they li
 `{ "picks": [{ "id", "reason" }], "suggestions": [{ "title", "artist", "year", "reason" }] }`: picks only from
 `albums`, suggestions never an album the library has. It always goes to the AI model, never to Jev, and counts toward
 the daily limit.
+
+`POST /v1/music/playlist`, with the same headers, makes a playlist from what the listener typed:
+
+```json
+{
+  "request": "slow songs for a rainy morning",
+  "count": 60,
+  "songs": [
+    { "id": "70851", "title": "999,999", "artist": "Nine Inch Nails", "album": "The Slip", "year": 2008,
+      "genres": ["Industrial"], "seconds": 252, "plays": 3, "liked": true }
+  ]
+}
+```
+
+`count` is the most songs to choose, from 1 to 100 and 60 when left out; without a number or a length in the request
+it's about 25. The answer is `{ "title": "Rain Delay", "songs": ["70851"] }`: ids only from `songs`, in the order to play them, and an empty list when nothing fits.
+`/healthz` has `playlists: true` when it works. It also counts toward the daily limit.
 
 ## Develop
 

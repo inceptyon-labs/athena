@@ -4,8 +4,8 @@ import { askClaude } from './books';
 import type { PickOutcome } from './pick';
 
 /**
- * Picks for the household's music app: albums to play next from its own Plex music library, and albums to request. The
- * app sends the library and what this listener plays and likes, as Ithaca and Siren do; Athena reads no library itself.
+ * Picks for the household's music app: albums to play next from its own Plex music library, albums to request, and the
+ * songs for a playlist someone describes. The app sends the library and what this listener plays and likes, as Ithaca and Siren do; Athena reads no library itself.
  */
 
 const Names = z.array(z.string().max(300)).max(60).optional();
@@ -173,4 +173,91 @@ export function cleanMusicSuggestions(suggestions: MusicSuggestion[], req: Music
 export async function pickMusic(client: Anthropic, model: string, req: MusicPickRequest): Promise<MusicPickOutcome> {
 	const { result, usage } = await askClaude(client, model, MUSIC_SYSTEM, MusicPickResult, musicLibraryText(req), musicRequestText(req));
 	return { picks: cleanMusicPicks(result.picks, req), suggestions: cleanMusicSuggestions(result.suggestions, req), usage };
+}
+
+// A playlist from a sentence.
+
+const Song = z.object({
+	id: z.string().trim().min(1).max(64),
+	title: z.string().min(1).max(300),
+	artist: z.string().max(300).optional(),
+	album: z.string().max(300).optional(),
+	year: z.number().int().optional(),
+	genres: z.array(z.string().max(60)).max(12).optional(),
+	seconds: z.number().min(0).optional(),
+	/** How often this listener played it. */
+	plays: z.number().int().min(0).optional(),
+	liked: z.boolean().optional(),
+});
+
+/** What the app sends: the listener's words, and the songs to choose from. */
+export const MusicPlaylistRequest = z.object({
+	request: z.string().trim().min(1).max(500),
+	/** The most songs to choose. */
+	count: z.number().int().min(1).max(100).default(60),
+	songs: z.array(Song).min(1).max(3000),
+});
+export type MusicPlaylistRequest = z.infer<typeof MusicPlaylistRequest>;
+
+export const MusicPlaylistResult = z.object({ title: z.string(), songs: z.array(z.string()) });
+type MusicPlaylistResult = z.infer<typeof MusicPlaylistResult>;
+
+export interface MusicPlaylistOutcome extends MusicPlaylistResult {
+	usage: PickOutcome['usage'];
+}
+
+export const PLAYLIST_SYSTEM = `You make a playlist for someone in a household out of songs the household owns. You get the songs as a list with ids, and what they asked for in their own words.
+
+- Only use ids from the list, each once.
+- What they ask for is a requirement: mood, tempo, genre, era, occasion, theme, artist, what to avoid, how long. Judge each song by what you know of it, not only by its genre or album: an upbeat album has slow songs too. Leave out a song you can't place.
+- What they played or liked only decides between songs that fit equally well.
+- Choose about 25 songs unless they ask for a number, or for a length of time: then add up the songs' lengths to come close to it. Fewer when fewer fit, and none when nothing does.
+- At most four songs by one artist, unless they ask for that artist or for few artists.
+- Put them in the order they should play: open with a song that says what the playlist is, let each song lead to the next, and keep songs by one artist apart.
+
+The title is a name for the playlist in two to four plain words, in the language of the request. No quotes, emoji or the word "playlist".`;
+
+export const PLAYLIST_JSON_SHAPE = `Answer with only a JSON object in this shape, nothing before or after it:
+{"title": "...", "songs": ["id from the list", "..."]}`;
+
+/** The songs: the cached part of the prompt, the same until the library changes. */
+export function playlistSongsText(req: MusicPlaylistRequest): string {
+	const lines = req.songs.map((song) => {
+		const seconds = Math.round(song.seconds ?? 0);
+		return [
+			song.id,
+			song.title,
+			song.artist ?? '',
+			song.year ? `${song.album ?? ''} (${song.year})` : (song.album ?? ''),
+			(song.genres ?? []).join(', '),
+			seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '',
+		]
+			.map((part) => part.replace(/[\s|]+/g, ' '))
+			.join(' | ');
+	});
+	return `The household's songs, one per line: id | title | artist | album (year) | genres | length\n\n${lines.join('\n')}`;
+}
+
+export function playlistRequestText(req: MusicPlaylistRequest): string {
+	const known = req.songs.filter((song) => song.plays || song.liked).map((song) => `${song.id} ${song.plays ?? 0}${song.liked ? ' liked' : ''}`);
+	const parts = known.length ? [`Plays per song id: ${known.join('; ')}\n`] : [];
+	parts.push(`Request: ${JSON.stringify(req.request)}`, `Choose at most ${req.count}.`);
+	return parts.join('\n');
+}
+
+/** Songs from the list only, each once, and a title even when the model gave none. */
+export function cleanPlaylist(result: MusicPlaylistResult, req: MusicPlaylistRequest): MusicPlaylistResult {
+	const open = new Set(req.songs.map((song) => song.id));
+	const songs: string[] = [];
+	for (const one of result.songs) {
+		const id = one.trim();
+		if (open.delete(id)) songs.push(id);
+		if (songs.length === req.count) break;
+	}
+	return { title: result.title.trim().slice(0, 100) || req.request.slice(0, 60), songs };
+}
+
+export async function makePlaylist(client: Anthropic, model: string, req: MusicPlaylistRequest): Promise<MusicPlaylistOutcome> {
+	const { result, usage } = await askClaude(client, model, PLAYLIST_SYSTEM, MusicPlaylistResult, playlistSongsText(req), playlistRequestText(req));
+	return { ...cleanPlaylist(result, req), usage };
 }

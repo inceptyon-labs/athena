@@ -1,7 +1,21 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, test } from 'bun:test';
 import { compat } from '../src/compat';
-import { cleanMusicPicks, cleanMusicSuggestions, MUSIC_SYSTEM, MusicPickRequest, musicLibraryText, musicRequestText, pickMusic } from '../src/music';
+import {
+	cleanMusicPicks,
+	cleanMusicSuggestions,
+	cleanPlaylist,
+	MUSIC_SYSTEM,
+	MusicPickRequest,
+	MusicPlaylistRequest,
+	makePlaylist,
+	musicLibraryText,
+	musicRequestText,
+	PLAYLIST_SYSTEM,
+	pickMusic,
+	playlistRequestText,
+	playlistSongsText,
+} from '../src/music';
 import type { AI } from '../src/pick';
 import { providerOf } from '../src/providers';
 import { createApp, type Gate } from '../src/server';
@@ -176,5 +190,74 @@ describe('POST /v1/music', () => {
 	test('the health check says whether album picks work', async () => {
 		expect((await (await app.request('/healthz')).json()).music).toBe(true);
 		expect((await (await createApp({ ai: null, provider: 'anthropic', model: 'test', gate }).request('/healthz')).json()).music).toBe(false);
+	});
+});
+
+describe('a playlist from a sentence', () => {
+	const wish = MusicPlaylistRequest.parse({
+		request: 'rainy morning',
+		count: 2,
+		songs: [
+			{ id: 's1', title: 'Harbor Song', artist: 'The Lamplighters', album: 'Night Ferry', year: 1998, genres: ['Trip Hop'], seconds: 245.4, plays: 4, liked: true },
+			{ id: 's2', title: 'Salt |\nWater', artist: 'Juno Vale' },
+			{ id: 's3', title: 'Glass', artist: 'Juno Vale', album: 'Glass Weather' },
+		],
+	});
+
+	test('what this listener plays stays out of the cached part', () => {
+		expect(playlistSongsText(wish)).toContain('s1 | Harbor Song | The Lamplighters | Night Ferry (1998) | Trip Hop | 4:05\ns2 | Salt Water | Juno Vale |  |  | \n');
+		expect(playlistRequestText(wish)).toBe('Plays per song id: s1 4 liked\n\nRequest: "rainy morning"\nChoose at most 2.');
+		expect(playlistSongsText({ ...wish, songs: wish.songs.map((song) => ({ ...song, plays: 9, liked: true })) })).toBe(playlistSongsText(wish));
+	});
+
+	test('songs only from the list, each once, up to the count, and always a title', () => {
+		expect(cleanPlaylist({ title: ' ', songs: ['nope', ' s3 ', 's3', 's1', 's2'] }, wish)).toEqual({ title: 'rainy morning', songs: ['s3', 's1'] });
+	});
+
+	const answer = { title: 'Rain Delay', songs: ['s3', 'nope', 's1'] };
+
+	test('Claude and the other providers get the same prompt', async () => {
+		let sent: Anthropic.MessageCreateParams | undefined;
+		const client = {
+			messages: {
+				parse: async (params: Anthropic.MessageCreateParams) => {
+					sent = params;
+					return { stop_reason: 'end_turn', parsed_output: answer, usage: { input_tokens: 1, output_tokens: 1 } };
+				},
+			},
+		} as unknown as Anthropic;
+		expect(await makePlaylist(client, 'claude-test', wish)).toMatchObject({ title: 'Rain Delay', songs: ['s3', 's1'] });
+		expect(sent?.system).toBe(PLAYLIST_SYSTEM);
+		let body: { messages: { content: string }[]; response_format: { json_schema: { name: string } } } | undefined;
+		const fetcher = (async (_: unknown, init?: RequestInit) => {
+			body = JSON.parse(String(init?.body));
+			return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }], usage: {} });
+		}) as typeof fetch;
+		const ai = compat(providerOf('openai'), 'gpt-6.2-sol', { key: 'k', base: 'https://api.openai.com/v1', fetcher });
+		expect(await ai.playlist?.(wish)).toMatchObject({ title: 'Rain Delay', songs: ['s3', 's1'] });
+		expect(body?.messages[0]?.content.startsWith(PLAYLIST_SYSTEM)).toBe(true);
+		expect(body?.messages[1]?.content).toBe(`${playlistSongsText(wish)}\n\n${playlistRequestText(wish)}`);
+		expect(body?.response_format.json_schema.name).toBe('playlist');
+	});
+
+	test('POST /v1/music/playlist answers the same people, and counts', async () => {
+		const usage = new Usage(':memory:');
+		const ai: AI = {
+			by: 'test',
+			pick: async () => Promise.reject(new Error('unused')),
+			playlist: async (req) => ({ ...cleanPlaylist(answer, req), usage: { input_tokens: 10, output_tokens: 5 } }),
+		};
+		const gate: Gate = { machineIdentifier: async () => 'server-1', viewer: async (token) => (token === 'listener-token' ? { id: '7', name: 'Sam', owner: false } : null) };
+		const app = createApp({ ai, provider: 'anthropic', model: 'test', gate, usage, dailyLimit: 1 });
+		const post = (headers: Record<string, string>, body: unknown = wish) =>
+			app.request('/v1/music/playlist', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } });
+		expect((await post({})).status).toBe(401);
+		expect((await post({ 'X-Plex-Token': 'listener-token', 'X-AI-Provider': 'gemini' })).status).toBe(409);
+		expect((await post({ 'X-Plex-Token': 'listener-token' }, { ...wish, request: ' ' })).status).toBe(400);
+		const response = await post({ 'X-Plex-Token': 'listener-token' });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ title: 'Rain Delay', songs: ['s3', 's1'] });
+		expect((await post({ 'X-Plex-Token': 'listener-token' })).status).toBe(429);
+		expect((await (await app.request('/healthz')).json()).playlists).toBe(true);
 	});
 });

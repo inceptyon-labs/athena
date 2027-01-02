@@ -25,11 +25,17 @@ import {
 import {
 	cleanMusicPicks,
 	cleanMusicSuggestions,
+	cleanPlaylist,
 	MUSIC_JSON_SHAPE,
 	MUSIC_SYSTEM,
 	MusicPickResult,
+	MusicPlaylistResult,
 	musicLibraryText,
 	musicRequestText,
+	PLAYLIST_JSON_SHAPE,
+	PLAYLIST_SYSTEM,
+	playlistRequestText,
+	playlistSongsText,
 } from './music';
 import type { Provider } from './providers';
 import { cleanTitles, TITLES_SYSTEM, TitlesResult, titlesText } from './titles';
@@ -48,6 +54,7 @@ const { $schema: _, ...SCHEMA } = z.toJSONSchema(PickResult);
 const { $schema: __, ...TITLES_SCHEMA } = z.toJSONSchema(TitlesResult);
 const { $schema: ___, ...BOOKS_SCHEMA } = z.toJSONSchema(BookPickResult);
 const { $schema: ____, ...MUSIC_SCHEMA } = z.toJSONSchema(MusicPickResult);
+const { $schema: _____, ...PLAYLIST_SCHEMA } = z.toJSONSchema(MusicPlaylistResult);
 
 interface Usage {
 	prompt_tokens?: number;
@@ -218,6 +225,19 @@ export function compat(provider: Provider, model: string, options: CompatOptions
 				suggestions: cleanMusicSuggestions(parsed.data.suggestions, req),
 				usage: paid.usage,
 			};
+		},
+		async playlist(req) {
+			const { json, paid } = await complete(
+				[
+					{ role: 'system', content: `${PLAYLIST_SYSTEM}\n\n${PLAYLIST_JSON_SHAPE}` },
+					{ role: 'user', content: `${playlistSongsText(req)}\n\n${playlistRequestText(req)}` },
+				],
+				{ name: 'playlist', schema: PLAYLIST_SCHEMA },
+				local ? 120_000 : 45_000,
+			);
+			const parsed = MusicPlaylistResult.safeParse(json);
+			if (!parsed.success) throw new PickError(`${provider.brand}'s answer wasn't the JSON Athena asked for.`, 502, paid);
+			return { ...cleanPlaylist(parsed.data, req), usage: paid.usage };
 		},
 		async titles(req): Promise<TitlesOutcome> {
 			const { json, paid } = await complete(
